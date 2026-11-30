@@ -90,6 +90,8 @@
     "lint": "eslint .",
     "check:terms": "node scripts/check-terms.mjs",
     "test": "node scripts/test.mjs",
+    "market:index": "node scripts/generate-market-index.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "check": "npm run lint && npm run check:terms && npm run typecheck && npm run build && npm test"
   },
   "peerDependencies": {

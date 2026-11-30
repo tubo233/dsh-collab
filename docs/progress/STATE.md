@@ -1,20 +1,20 @@
 # Development State
 
-Updated: 2026-11-30 11:24　By: Execution Model
-Current Milestone: M5 Complete -> Starting M6　Branch: m5-providers-skills-notify
-Last Green Commit: m5-providers-skills-notify (`npm run check` 21/21 pass)
+Updated: 2026-11-30 11:29　By: Execution Model
+Current Milestone: M6 Complete (Ready for Release Merge & Push)　Branch: m6-market-release
+Last Green Commit: m6-market-release (`npm run check` 22/22 pass + real DSH `pnpm.cjs` & `app.asar` market/detail validators)
 Spec Blob Hash: 765a22b27f0447a3af48b95d3f0acaef1a9efba1
 
 ## In Progress
-- Starting M6 (`m6-market-release`): market docs, Format-1 `market-index.json`, `doctor.mjs`, `npm pack` + DSH `pnpm.cjs --ignore-scripts` + JSDOM SSE mount + real DSH `app.asar` market/detail validator smoke test, merge to `main`, and push as `wangbo`.
+- Merging `m6-market-release` -> `main`, verifying all commit authorship (`wangbo`), and pushing to `origin` (`https://github.com/tubo233/dsh-collab.git`).
 
 ## Next
-1. Author `docs/market.{zh,en}.md`, `README.md`, `README_ZH.md`, `scripts/generate-market-index.mjs`, and `scripts/doctor.mjs`.
-2. Write & pass `tests/package-market-smoke.test.ts` validating `market-index.json`, `locale/*.json`, zero deps, `pnpm.cjs --ignore-scripts` install, and React 18 JSDOM + SSE mount <1s.
-3. Run `npm run market:index && npm run doctor && npm run check`, merge to `main` as `wangbo`, verify commit history & `SPEC.md` hash, and push to `origin`.
+1. Run `npm run market:index && npm run check`.
+2. Merge `--no-ff` into `main` as `wangbo`, verify `git log` and `SPEC.md` blob hash.
+3. Push `main` to `origin` via proxy `http://127.0.0.1:1080` and write walkthrough artifact.
 
 ## Active ADRs
 - None yet.
 
 ## Unverified
-- Real DSH subagent activation, real Codex/Claude/Grok/AGY CLI headless runs, and DSH Desktop live UI mount (M2–M6).
+- Live execution of external CLIs (`codex`, `claude`, `grok`, `agy`, `qwen`, `opencode`, `gemini`, `pi`) against paid live LLM endpoints and live DSH Desktop GUI Electron window rendering remain `Unverified` / `Mock/Fixture` (all host, JSDOM React 18, SSE, worktree CAS, DSH `pnpm.cjs`, and `app.asar` market-index/detail schema checks pass end-to-end).

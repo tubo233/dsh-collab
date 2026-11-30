@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH Collab Market",
+    "zh": "DSH 多智能体协作插件源"
+  },
+  "description": {
+    "en": "Official distribution index for @tubo233/dsh-collab.",
+    "zh": "@tubo233/dsh-collab 官方插件市场索引源。"
+  },
+  "metadata": {
+    "categories": {
+      "orchestration": {
+        "title": {
+          "en": "Multi-Agent Orchestration",
+          "zh": "多智能体编排"
+        }
+      }
+    },
+    "labels": {
+      "isolated": {
+        "title": {
+          "en": "Worktree Isolated",
+          "zh": "工作区隔离"
+        }
+      },
+      "zero-deps": {
+        "title": {
+          "en": "Zero Runtime Deps",
+          "zh": "零运行时依赖"
+        }
+      }
+    },
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "@tubo233/dsh-collab",
+      "title": {
+        "en": "DSH Collab — Multi-Agent & Model Workbench",
+        "zh": "DSH 多智能体与模型协同工作台"
+      },
+      "description": {
+        "en": "DSH-native multi-agent collaboration workbench: plan-as-contract DAG, Git worktree CAS verification, Artificial Analysis routing, and hybrid DSH/CLI workers",
+        "zh": "将当前 DSH 对话变为宿主主持人：混合编排内置大模型与本机编码 CLI，支持独立工作区原子合入与实时可视化。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxNzIwMzMiLz4KICA8Y2lyY2xlIGN4PSIxOCIgY3k9IjIwIiByPSI2IiBmaWxsPSIjNjBBNUZBIi8+CiAgPGNpcmNsZSBjeD0iNDYiIGN5PSIyMCIgcj0iNiIgZmlsbD0iIzM0RDM5OSIvPgogIDxjaXJjbGUgY3g9IjMyIiBjeT0iNDYiIHI9IjYiIGZpbGw9IiNBNzhCRkEiLz4KICA8cGF0aCBkPSJNMjMgMjNMMzAgNDFNNDEgMjNMMzQgNDFNMjQgMjBINDAiIHN0cm9rZT0iI0NCRDVFMSIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4=",
+      "author": "wangbo",
+      "homepage": "https://github.com/tubo233/dsh-collab#readme",
+      "repository": {
+        "url": "https://github.com/tubo233/dsh-collab"
+      },
+      "metadata": {
+        "category": "orchestration",
+        "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "deepseek-harness",
+          "multi-agent",
+          "orchestrator",
+          "workflow",
+          "cordis"
+        ],
+        "labels": [
+          "isolated",
+          "zero-deps"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796009339,
+          "source": {
+            "type": "npm",
+            "registry": "https://registry.npmjs.org/"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.1"
+          }
+        }
+      ]
+    }
+  ]
+}

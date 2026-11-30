@@ -11,6 +11,7 @@
 - **M3 (`m3-routing-resilience-ui`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 11 client files 0 violations, TS typecheck, build, `tests/recovery-hmr.test.ts` 4/4 -> 13/13 total pass).
 - **M4 (`m4-drivers-workflows-portable`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck, build, `drivers-contract.test.ts` 2/2 + `security-portable.test.ts` 3/3 -> 18/18 total pass; SSRF, `.acbundle` zip-slip, and 4-encoding secret zero-leak verified).
 - **M5 (`m5-providers-skills-notify`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 12 client files 0 violations, TS typecheck, build, `providers-skills-notify.test.ts` 3/3 -> 21/21 total pass; origin-bound secret block, skill backup/restore, HMAC-SHA256 webhook + OneBot/Feishu outbox dedup verified).
+- **M6 (`m6-market-release`)**: `npm run market:index`, `npm run doctor` (observed `git 2.56.0`, `Node v26.13.0`, `agy 1.5.16`, `qwen 1.0.0-preview.1`), and `npm run check` passed (22/22 pass; `npm pack` + real DSH `pnpm.cjs --ignore-scripts` install + zero deps/scripts + real DSH `app.asar` `parseMarketIndex` & `readPackageDocument` + JSDOM React 18 mount + SSE first-frame <1s + hot catalog update verified).
 
 ## Worker Driver Capability Matrix
 | Driver | Binary / Adapter | Discovery | Headless Execution | Live Stream | Quota/Failure Fixture | Status |
