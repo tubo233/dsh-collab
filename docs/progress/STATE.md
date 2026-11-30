@@ -1,17 +1,17 @@
 # Development State
 
-Updated: 2026-11-30 10:52　By: Execution Model
-Current Milestone: M2 Worktree CAS & Primary Drivers　Branch: m2-worktree-drivers
-Last Green Commit: (M1 committed on m1-foundation; `npm run check` 6/6 pass)
+Updated: 2026-11-30 10:56　By: Execution Model
+Current Milestone: M2 Complete -> Starting M3　Branch: m2-worktree-drivers
+Last Green Commit: m2-worktree-drivers (`npm run check` 9/9 pass)
 Spec Blob Hash: 765a22b27f0447a3af48b95d3f0acaef1a9efba1
 
 ## In Progress
-- Implementing M2: `src/runtime/worktree.ts`, `src/runtime/verify.ts`, `src/drivers/process-tree.ts`, `src/drivers/dsh-subagent.ts` (Paths A & B + `cwd` fallback guard), `src/drivers/codex.ts`, and M2 verification tests.
+- Starting M3 (`m3-routing-resilience-ui`): model/CLI scanner, leaderboard/battle history, resilient orchestrator + review loop, and full UI v2 React workbench.
 
 ## Next
-1. Implement `worktree.ts` (dirty-repo 3-way handling, non-Git shared-serial fallback, `.collab-node/**` hard exclusion, detached candidate merge + `git update-ref` CAS publish).
-2. Implement `verify.ts` (shell-free `{cmd, args[]}`, stripped env, symlink/junction realpath escape check, `protectedPaths` drift, in-step cross-family `review`).
-3. Implement `process-tree.ts`, `dsh-subagent.ts` (`cwd` guard), and `codex.ts`, and pass `tests/dsh-cwd-guard.test.ts` + `tests/git-worktree-cas.test.ts`.
+1. Implement `src/runtime/scanner.ts` (CLI + `ctx.llm` dynamic discovery + 5 hot-reload listeners + `credentials.describe`).
+2. Implement `src/runtime/leaderboard.ts` and full `src/runtime/orchestrator.ts` (breakers, quota modes, 4-window HMR recovery, live steer, in-step review).
+3. Upgrade `src/client/*` with full UI v2 (`ComposePanel`, `PlanReviewPanel`, `RunFlowPanel`, `DagCanvas`, `StepDrawer`, `InboxPanel`) and pass `tests/recovery-hmr.test.ts`.
 
 ## Active ADRs
 - None yet.
