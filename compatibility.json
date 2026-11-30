@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "recommendedHost": "0.2.2-rc.1",
+  "supportedHosts": [
+    { "version": "0.2.2-rc.1", "track": "recommended", "platforms": ["win32"] },
+    { "version": "0.2.1-rc.2", "track": "compatible", "platforms": ["win32"] }
+  ]
+}

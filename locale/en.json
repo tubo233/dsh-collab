@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "description": "DSH-native multi-agent & hybrid model orchestration workbench with approval gate, Git worktree CAS, live UI v2 flow, and zero runtime dependencies.",
+    "detail": "docs/market.en.md"
+  }
+}
