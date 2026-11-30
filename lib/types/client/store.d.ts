@@ -61,3 +61,13 @@ export declare function resolveHumanAction(input: {
     ok: boolean;
     error?: string;
 }>;
+export declare function importLeaderboardAction(rawJson: string): Promise<{
+    ok: boolean;
+    count?: number;
+    error?: string;
+}>;
+export declare function importCcSwitchAction(): Promise<{
+    ok: boolean;
+    count?: number;
+    error?: string;
+}>;

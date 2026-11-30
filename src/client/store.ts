@@ -212,3 +212,23 @@ export function resolveHumanAction(input: {
 }): Promise<{ ok: boolean; error?: string }> {
   return postJsonAction('/api/dsh-collab/resolve-human', input);
 }
+
+export async function importLeaderboardAction(rawJson: string): Promise<{ ok: boolean; count?: number; error?: string }> {
+  const res = await fetch('/api/dsh-collab/import-leaderboard', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ rawJson }),
+  });
+  const body = (await res.json()) as { ok?: boolean; count?: number; error?: string };
+  return { ok: Boolean(res.ok && body.ok), count: body.count, error: body.error };
+}
+
+export async function importCcSwitchAction(): Promise<{ ok: boolean; count?: number; error?: string }> {
+  const res = await fetch('/api/dsh-collab/import-cc-switch', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const body = (await res.json()) as { ok?: boolean; count?: number; error?: string };
+  return { ok: Boolean(res.ok && body.ok), count: body.count, error: body.error };
+}

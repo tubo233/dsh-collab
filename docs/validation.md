@@ -10,6 +10,7 @@
 - **M2 (`m2-worktree-drivers`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck, build, `tests/core-invariants.test.ts` 6/6 + `tests/dsh-cwd-guard.test.ts` 1/1 + `tests/git-worktree-cas.test.ts` 2/2 = 9/9 pass).
 - **M3 (`m3-routing-resilience-ui`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 11 client files 0 violations, TS typecheck, build, `tests/recovery-hmr.test.ts` 4/4 -> 13/13 total pass).
 - **M4 (`m4-drivers-workflows-portable`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck, build, `drivers-contract.test.ts` 2/2 + `security-portable.test.ts` 3/3 -> 18/18 total pass; SSRF, `.acbundle` zip-slip, and 4-encoding secret zero-leak verified).
+- **M5 (`m5-providers-skills-notify`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 12 client files 0 violations, TS typecheck, build, `providers-skills-notify.test.ts` 3/3 -> 21/21 total pass; origin-bound secret block, skill backup/restore, HMAC-SHA256 webhook + OneBot/Feishu outbox dedup verified).
 
 ## Worker Driver Capability Matrix
 | Driver | Binary / Adapter | Discovery | Headless Execution | Live Stream | Quota/Failure Fixture | Status |

@@ -133,7 +133,7 @@ export function apply(ctx: DshHostContext, config: CollabPluginConfig = {}): voi
     const hasWeb = ctx.get('webServer') !== undefined || ctx.get('httpServer') !== undefined;
     if (!hasWeb) return;
     webMounted = true;
-    disposeWeb = registerCollabWebRoutes(ctx, service);
+    disposeWeb = registerCollabWebRoutes(ctx, service, { leaderboardManager: lbMgr });
   };
   tryMountWeb();
   ctx.effect(() => {

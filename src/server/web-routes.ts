@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { computePlanFreezeHash } from '../core/schema.js';
 import type { WorkerRoute } from '../core/types.js';
 import type { CollabService } from '../runtime/collab-service.js';
+import { importLeaderboardSnapshot, type LeaderboardManager } from '../runtime/leaderboard.js';
+import { importCcSwitchMetadata } from '../runtime/providers-skills.js';
 import type { DshHostContext } from '../types/dsh-host.js';
 
 async function readJsonBody(req: IncomingMessage, maxBytes = 1_000_000): Promise<Record<string, unknown>> {
@@ -46,7 +48,11 @@ function checkAuth(ctx: DshHostContext, req: IncomingMessage): number | null {
   return 503;
 }
 
-export function registerCollabWebRoutes(ctx: DshHostContext, service: CollabService): () => void {
+export function registerCollabWebRoutes(
+  ctx: DshHostContext,
+  service: CollabService,
+  opts: { leaderboardManager?: LeaderboardManager } = {},
+): () => void {
   const webServer =
     ctx.get<DshHostContext['webServer']>('webServer') ??
     ctx.get<DshHostContext['webServer']>('httpServer');
@@ -183,6 +189,31 @@ export function registerCollabWebRoutes(ctx: DshHostContext, service: CollabServ
       sendJson(res, 200, { ok: true, run });
     } catch (err) {
       sendJson(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  registerAuthed('exact', '/api/dsh-collab/import-leaderboard', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const body = await readJsonBody(req);
+      const snapshot = importLeaderboardSnapshot(String(body.rawJson ?? ''));
+      if (opts.leaderboardManager) {
+        await opts.leaderboardManager.saveLeaderboard(snapshot);
+      }
+      service.setLeaderboards(snapshot.entries, snapshot.aliases);
+      sendJson(res, 200, { ok: true, count: snapshot.entries.length });
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  registerAuthed('exact', '/api/dsh-collab/import-cc-switch', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const imported = await importCcSwitchMetadata();
+      sendJson(res, 200, { ok: true, count: imported.length, items: imported });
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
     }
   });
 

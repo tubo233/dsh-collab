@@ -1,6 +1,7 @@
 import type { DshClientContext } from '../types/dsh-client.js';
 import { ChatRunCard } from './components/ChatRunCard.js';
 import { CollabWorkbench } from './components/CollabWorkbench.js';
+import { SettingsSection } from './components/SettingsSection.js';
 import { COLLAB_LOCALE_NS, en, zh } from './locales.js';
 
 export const COLLAB_TAB_ID = 'dsh-collab/run-panel';
@@ -129,5 +130,18 @@ export function apply(ctx: DshClientContext): void {
         dispose();
       };
     });
+
+    native.slots.inject('settings.section', () =>
+      native.slots.register(
+        {
+          name: 'settings.section',
+          id: 'dsh-collab-settings',
+          order: 65,
+          locale: COLLAB_LOCALE_NS,
+          label: () => t('stage.settings'),
+        },
+        SettingsSection,
+      ),
+    );
   });
 }
