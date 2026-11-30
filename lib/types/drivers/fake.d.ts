@@ -10,11 +10,14 @@ export interface FakeBehavior {
     writeHandoff?: (spec: WorkerSessionSpec) => Promise<void> | void;
     exitCode?: number;
 }
+export type FakeBehaviorResolver = (spec: WorkerSessionSpec) => FakeBehavior | undefined;
 export declare class FakeWorkerDriver implements WorkerDriver {
     readonly id = "fake";
     readonly supportsSteer = true;
     readonly startCalls: WorkerSessionSpec[];
     private behaviors;
+    private resolver?;
+    constructor(resolver?: FakeBehaviorResolver);
     private defaultBehavior;
     enqueueBehavior(nodeId: string, behavior: FakeBehavior): void;
     start(spec: WorkerSessionSpec, signal: AbortSignal): Promise<WorkerSession>;

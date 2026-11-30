@@ -1,5 +1,5 @@
 import type { RunState } from '../core/types.js';
-export type DomainEventType = 'run.created' | 'run.plan_revised' | 'run.approved' | 'run.status_changed' | 'run.paused' | 'run.resumed' | 'node.status_changed' | 'node.assignment_swapped' | 'node.locked_for_attempt' | 'attempt.intent_spawn' | 'attempt.started' | 'attempt.updated' | 'attempt.ended' | 'git.intent_publish' | 'git.published' | 'notice.queued' | 'notice.delivered';
+export type DomainEventType = 'run.created' | 'run.plan_revised' | 'run.approved' | 'run.status_changed' | 'run.paused' | 'run.resumed' | 'run.spend_updated' | 'node.status_changed' | 'node.assignment_swapped' | 'node.locked_for_attempt' | 'node.steer_queued' | 'attempt.intent_spawn' | 'attempt.started' | 'attempt.updated' | 'attempt.ended' | 'breaker.updated' | 'git.intent_publish' | 'git.published' | 'notice.queued' | 'notice.delivered';
 export interface DomainEvent {
     seq: number;
     schemaVersion: 1;
@@ -29,6 +29,7 @@ export declare class RunEventStore {
     private writeQueue;
     private transcriptQueues;
     private transcriptOffsets;
+    private transcriptBytes;
     private lastSeq;
     private cachedState;
     private secrets;

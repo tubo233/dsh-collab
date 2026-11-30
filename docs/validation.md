@@ -8,6 +8,7 @@
 ## Milestone Verification Summary
 - **M1 (`m1-foundation`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck server+client, `build.mjs` -> `lib/index.js` + `lib/client.js`, `tests/core-invariants.test.ts` 6/6 pass).
 - **M2 (`m2-worktree-drivers`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck, build, `tests/core-invariants.test.ts` 6/6 + `tests/dsh-cwd-guard.test.ts` 1/1 + `tests/git-worktree-cas.test.ts` 2/2 = 9/9 pass).
+- **M3 (`m3-routing-resilience-ui`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 11 client files 0 violations, TS typecheck, build, `tests/recovery-hmr.test.ts` 4/4 -> 13/13 total pass).
 
 ## Worker Driver Capability Matrix
 | Driver | Binary / Adapter | Discovery | Headless Execution | Live Stream | Quota/Failure Fixture | Status |

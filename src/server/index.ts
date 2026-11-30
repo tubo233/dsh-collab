@@ -1,5 +1,11 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
+import { CodexDriver } from '../drivers/codex.js';
+import { DshSubagentDriver } from '../drivers/dsh-subagent.js';
 import { CollabService } from '../runtime/collab-service.js';
+import { LeaderboardManager } from '../runtime/leaderboard.js';
+import { scanEnvironmentCatalog, watchCatalogHotReload } from '../runtime/scanner.js';
 import type { DshAgent, DshHostContext } from '../types/dsh-host.js';
 import { installCollabCommands } from './command.js';
 import { DurableNoticeRelay } from './notices.js';
@@ -28,9 +34,30 @@ export interface CollabPluginConfig {
 
 export function apply(ctx: DshHostContext, config: CollabPluginConfig = {}): void {
   const stateDir = config.stateDir ?? '.collab';
-  const service = new CollabService({ stateDirName: stateDir });
-  const noticeRelay = new DurableNoticeRelay();
+  const dataDir = join(homedir(), '.dsh-collab');
+  const lbMgr = new LeaderboardManager(dataDir);
   const workerSessions = new Set<string>();
+
+  const service = new CollabService({
+    stateDirName: stateDir,
+    onAttemptCompleted: async (outcome) => {
+      const updated = await lbMgr.recordOutcome({
+        agent: outcome.route.agent,
+        provider: outcome.route.provider,
+        model: outcome.route.model,
+        taskType: outcome.taskType,
+        succeeded: outcome.succeeded,
+        retries: outcome.retries,
+        durationMs: outcome.durationMs,
+      });
+      service.setBattleRecords(updated);
+    },
+  });
+  const dshDriver = new DshSubagentDriver(() => ctx);
+  service.registerDriver(dshDriver);
+  service.registerDriver(new CodexDriver());
+
+  const noticeRelay = new DurableNoticeRelay();
 
   const isWorker = (agent?: DshAgent): boolean => {
     if (!agent) return false;
@@ -38,15 +65,39 @@ export function apply(ctx: DshHostContext, config: CollabPluginConfig = {}): voi
     return false;
   };
 
+  ctx.effect(() =>
+    dshDriver.installSetupGuard(ctx, [
+      'collab_get_roster',
+      'collab_get_candidates',
+      'collab_propose_plan',
+      'collab_revise_plan',
+      'collab_status',
+      'collab_steer',
+    ]),
+  'dsh-collab: subagent worker setup guard');
+
   ctx.effect(() => {
+    const refreshCatalog = async () => {
+      const scanned = await scanEnvironmentCatalog(ctx, { probeClis: true });
+      service.setCatalog(scanned.catalog);
+    };
+    void (async () => {
+      const lb = await lbMgr.loadLeaderboard();
+      service.setLeaderboards(lb.entries, lb.aliases);
+      service.setBattleRecords(await lbMgr.loadBattleRecords());
+      await refreshCatalog();
+    })();
+
+    const offWatch = watchCatalogHotReload(ctx, refreshCatalog);
     const offNotice = service.onNotice(async (notice) => {
       noticeRelay.enqueueOrDeliver(ctx, notice);
     });
     return () => {
+      offWatch();
       offNotice();
       void service.dispose();
     };
-  }, 'dsh-collab: service lifecycle');
+  }, 'dsh-collab: service & catalog lifecycle');
 
   ctx.effect(() => installCollabSystemPrompt(ctx, isWorker), 'dsh-collab: system prompt');
   ctx.effect(() => registerCollabTools(ctx, service, isWorker), 'dsh-collab: host tools');

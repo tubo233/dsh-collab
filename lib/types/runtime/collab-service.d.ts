@@ -2,6 +2,7 @@ import { type ScoredCandidate } from '../core/routing.js';
 import type { LeaderboardEntry, LocalBattleRecord, ModelCatalogEntry, PlanSpec, RunState, TaskType, WorkerRoute } from '../core/types.js';
 import type { WorkerDriver } from '../drivers/types.js';
 import { type TranscriptItem } from './event-store.js';
+import { type CrossFamilyReviewRunner, type OrchestratorContext } from './orchestrator.js';
 import { PhysicalRepoLockManager } from './repo-lock.js';
 export type StreamListener = (event: {
     channel: 'run' | 'transcript';
@@ -30,12 +31,24 @@ export declare class CollabService {
     private aliases;
     private listeners;
     private noticeCallback?;
-    private activeAbortControllers;
+    private activeSessions;
+    private activeDriveLoops;
+    private wakeupTimers;
     private approvingRuns;
     private disposed;
+    private reviewRunner?;
+    private quotaWaitScale?;
+    private worktreesRoot?;
+    private nowFn?;
+    private onAttemptCompleted?;
     constructor(opts?: {
         stateDirName?: string;
         locksRoot?: string;
+        worktreesRoot?: string;
+        now?: () => number;
+        reviewRunner?: CrossFamilyReviewRunner;
+        quotaWaitScale?: number;
+        onAttemptCompleted?: OrchestratorContext['onAttemptCompleted'];
     });
     registerDriver(driver: WorkerDriver): void;
     getDriver(id: string): WorkerDriver | undefined;
@@ -50,6 +63,9 @@ export declare class CollabService {
     listRuns(): RunState[];
     getRun(runId: string): RunState | undefined;
     getTranscript(runId: string, attemptId: string, sinceOffset?: number): Promise<TranscriptItem[]>;
+    private appendAndBroadcast;
+    private emitDurableNotice;
+    private createOrchestratorContext;
     proposePlan(input: {
         workspacePath: string;
         captainSessionId: string;
@@ -59,6 +75,12 @@ export declare class CollabService {
         run: RunState;
         softWarnings: string[];
     }>;
+    /** Recovers a persisted run after host restart / HMR and reconciles all 4 crash windows. */
+    recoverRun(input: {
+        workspacePath: string;
+        runId: string;
+        autoResume?: boolean;
+    }): Promise<RunState>;
     revisePlan(input: {
         runId: string;
         expectedRevision: number;
@@ -74,15 +96,25 @@ export declare class CollabService {
         nextRoute: WorkerRoute;
         reason?: string;
     }): Promise<RunState>;
-    /** Approve plan with mandatory hash & revision binding (triggered ONLY by user UI/explicit action). */
     approveAndRun(input: {
         runId: string;
         planHash: string;
         expectedRevision: number;
         captainSessionId?: string;
     }): Promise<RunState>;
+    steerNode(runId: string, nodeId: string, text: string): Promise<{
+        liveDelivered: boolean;
+    }>;
+    pauseRun(runId: string): Promise<RunState>;
+    resumeRun(runId: string): Promise<RunState>;
+    resolveHumanIntervention(input: {
+        runId: string;
+        nodeId: string;
+        action: 'retry' | 'skip' | 'cancel';
+        guidance?: string;
+        nextRoute?: WorkerRoute;
+    }): Promise<RunState>;
+    private kickDriveRun;
     private driveRun;
-    private executeNode;
-    private emitWakeupNotice;
     dispose(): Promise<void>;
 }

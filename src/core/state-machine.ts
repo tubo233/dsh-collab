@@ -12,10 +12,10 @@ import type {
 export const NODE_TRANSITIONS: Record<NodeStatus, readonly NodeStatus[]> = {
   planned: ['ready', 'blocked', 'skipped', 'cancelled'],
   ready: ['active', 'waiting_quota', 'cancelled'],
-  active: ['verifying', 'waiting_quota', 'waiting_human', 'failed', 'cancelled'],
+  active: ['ready', 'verifying', 'waiting_quota', 'waiting_human', 'failed', 'cancelled'],
   waiting_quota: ['ready', 'active', 'waiting_human', 'cancelled'],
-  verifying: ['merging', 'active', 'waiting_human', 'failed', 'cancelled'],
-  merging: ['succeeded', 'waiting_human', 'failed', 'cancelled'],
+  verifying: ['ready', 'merging', 'active', 'waiting_human', 'failed', 'cancelled'],
+  merging: ['ready', 'succeeded', 'waiting_human', 'failed', 'cancelled'],
   waiting_human: ['planned', 'ready', 'active', 'verifying', 'merging', 'succeeded', 'failed', 'skipped', 'cancelled'],
   blocked: ['planned', 'skipped', 'cancelled'],
   succeeded: [],

@@ -23,6 +23,7 @@ export type NormalizedWorkerEvent = {
     inputTokens: number;
     cachedInputTokens: number;
     outputTokens: number;
+    estimatedCostUsd?: number;
 } | {
     kind: 'turn_end';
     exitCode: number;

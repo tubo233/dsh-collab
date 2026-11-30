@@ -131,6 +131,61 @@ export function registerCollabWebRoutes(ctx: DshHostContext, service: CollabServ
     }
   });
 
+  registerAuthed('exact', '/api/dsh-collab/steer', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const body = await readJsonBody(req);
+      const out = await service.steerNode(
+        String(body.runId ?? ''),
+        String(body.nodeId ?? ''),
+        String(body.text ?? ''),
+      );
+      sendJson(res, 200, { ok: true, ...out });
+    } catch (err) {
+      sendJson(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  registerAuthed('exact', '/api/dsh-collab/pause', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const body = await readJsonBody(req);
+      const run = await service.pauseRun(String(body.runId ?? ''));
+      sendJson(res, 200, { ok: true, run });
+    } catch (err) {
+      sendJson(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  registerAuthed('exact', '/api/dsh-collab/resume', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const body = await readJsonBody(req);
+      const run = await service.resumeRun(String(body.runId ?? ''));
+      sendJson(res, 200, { ok: true, run });
+    } catch (err) {
+      sendJson(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  registerAuthed('exact', '/api/dsh-collab/resolve-human', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    try {
+      const body = await readJsonBody(req);
+      const action = body.action === 'skip' || body.action === 'cancel' ? body.action : 'retry';
+      const run = await service.resolveHumanIntervention({
+        runId: String(body.runId ?? ''),
+        nodeId: String(body.nodeId ?? ''),
+        action,
+        guidance: typeof body.guidance === 'string' ? body.guidance : undefined,
+        nextRoute: body.nextRoute as WorkerRoute | undefined,
+      });
+      sendJson(res, 200, { ok: true, run });
+    } catch (err) {
+      sendJson(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   registerAuthed('exact', '/api/dsh-collab/stream', (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const filterRunId = url.searchParams.get('runId');
@@ -153,17 +208,18 @@ export function registerCollabWebRoutes(ctx: DshHostContext, service: CollabServ
       }
     } else {
       const runs = service.listRuns();
-      res.write(`event: snapshot\ndata: ${JSON.stringify({ runs })}\n\n`);
+      res.write(`event: snapshot\ndata: ${JSON.stringify({ runs, catalog: service.getCatalog() })}\n\n`);
     }
 
     const unsub = service.subscribeStream((ev) => {
-      if (filterRunId && ev.runId !== filterRunId) return;
+      if (filterRunId && ev.runId !== filterRunId && ev.runId !== '__catalog__') return;
       res.write(`event: ${ev.channel}\ndata: ${JSON.stringify(ev)}\n\n`);
     });
 
     const heartbeat = setInterval(() => {
       if (!res.writableEnded) res.write(': heartbeat\n\n');
     }, 15_000);
+    heartbeat.unref?.();
 
     const cleanup = () => {
       clearInterval(heartbeat);

@@ -220,6 +220,8 @@ export interface NodeRuntimeState {
   waitingReason?: string;
   candidateCommitOid?: string;
   lastSummary?: string;
+  pendingHandoffNotes?: string[];
+  sameErrorRetries?: Record<string, number>;
 }
 
 export interface RunState {
@@ -239,6 +241,9 @@ export interface RunState {
   plan: PlanSpec;
   nodes: Record<string, NodeRuntimeState>;
   attempts: Record<string, AttemptRecord>;
+  breakers?: Record<string, AccountGroupBreakerState>;
+  pendingSteers?: Record<string, string[]>;
+  pendingNotices?: Record<string, { noticeId: string; text: string; createdAt: string }>;
   lastSeq: number;
   epoch: number;
   createdAt: string;

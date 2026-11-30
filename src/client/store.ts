@@ -1,18 +1,22 @@
-import type { RunState } from '../core/types.js';
+import type { ModelCatalogEntry, RunState, WorkerRoute } from '../core/types.js';
 
 export interface CollabStoreSnapshot {
   runs: RunState[];
+  catalog: ModelCatalogEntry[];
   selectedRunId: string | null;
   connected: boolean;
   lastUpdatedAt: string | null;
+  lastTicker: string | null;
   transcripts: Record<string, Array<{ offset: number; kind: string; text: string; timestamp: string }>>;
 }
 
 let snapshot: CollabStoreSnapshot = {
   runs: [],
+  catalog: [],
   selectedRunId: null,
   connected: false,
   lastUpdatedAt: null,
+  lastTicker: null,
   transcripts: {},
 };
 
@@ -33,27 +37,27 @@ export function selectRun(runId: string | null): void {
   publish({ selectedRunId: runId });
 }
 
-function upsertRun(run: RunState): void {
+function upsertRun(run: RunState, ticker?: string): void {
   const idx = snapshot.runs.findIndex((r) => r.runId === run.runId);
   const runs = idx === -1 ? [run, ...snapshot.runs] : snapshot.runs.map((r, i) => (i === idx ? run : r));
   publish({
     runs,
     selectedRunId: snapshot.selectedRunId ?? run.runId,
     lastUpdatedAt: new Date().toISOString(),
+    ...(ticker ? { lastTicker: ticker } : {}),
   });
 }
 
 async function fetchInitialSnapshot(signal: AbortSignal): Promise<void> {
   const res = await fetch('/api/dsh-collab/state', { cache: 'no-store', signal });
   if (!res.ok) return;
-  const data = (await res.json()) as { runs?: RunState[] };
-  if (Array.isArray(data.runs)) {
-    publish({
-      runs: data.runs,
-      selectedRunId: snapshot.selectedRunId ?? data.runs[0]?.runId ?? null,
-      lastUpdatedAt: new Date().toISOString(),
-    });
-  }
+  const data = (await res.json()) as { runs?: RunState[]; catalog?: ModelCatalogEntry[] };
+  publish({
+    runs: Array.isArray(data.runs) ? data.runs : snapshot.runs,
+    catalog: Array.isArray(data.catalog) ? data.catalog : snapshot.catalog,
+    selectedRunId: snapshot.selectedRunId ?? data.runs?.[0]?.runId ?? null,
+    lastUpdatedAt: new Date().toISOString(),
+  });
 }
 
 async function startStreamLoop(): Promise<void> {
@@ -92,13 +96,21 @@ async function startStreamLoop(): Promise<void> {
             const payload = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
             if (currentEvent === 'snapshot') {
               if (Array.isArray(payload.runs)) {
-                publish({ runs: payload.runs as RunState[], lastUpdatedAt: new Date().toISOString() });
+                publish({
+                  runs: payload.runs as RunState[],
+                  catalog: Array.isArray(payload.catalog) ? (payload.catalog as ModelCatalogEntry[]) : snapshot.catalog,
+                  lastUpdatedAt: new Date().toISOString(),
+                });
               } else if (payload.run) {
                 upsertRun(payload.run as RunState);
               }
             } else if (currentEvent === 'run') {
-              const data = payload.data as { state?: RunState } | undefined;
-              if (data?.state) upsertRun(data.state);
+              const data = payload.data as { type?: string; state?: RunState; catalog?: ModelCatalogEntry[] } | undefined;
+              if (data?.type === 'catalog.updated' && Array.isArray(data.catalog)) {
+                publish({ catalog: data.catalog, lastTicker: '已刷新可用模型与工具目录' });
+              } else if (data?.state) {
+                upsertRun(data.state, data.type ? `状态更新：${data.type}` : undefined);
+              }
             } else if (currentEvent === 'transcript') {
               const attemptId = String(payload.attemptId ?? '');
               const item = payload.data as { offset: number; kind: string; text: string; timestamp: string };
@@ -138,20 +150,65 @@ export function subscribeCollabStore(listener: () => void): () => void {
   };
 }
 
-export async function approveRunAction(input: {
+async function postJsonAction(url: string, body: Record<string, unknown>): Promise<{ ok: boolean; error?: string; run?: RunState }> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await res.json()) as { ok?: boolean; error?: string; run?: RunState };
+  if (res.ok && parsed.run) {
+    upsertRun(parsed.run);
+  }
+  return { ok: Boolean(res.ok && parsed.ok), error: parsed.error, run: parsed.run };
+}
+
+export function approveRunAction(input: {
   runId: string;
   planHash: string;
   expectedRevision: number;
 }): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch('/api/dsh-collab/approve', {
+  return postJsonAction('/api/dsh-collab/approve', input);
+}
+
+export function swapAssignmentAction(input: {
+  runId: string;
+  nodeId: string;
+  expectedVersion: number;
+  nextRoute: WorkerRoute;
+  reason?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  return postJsonAction('/api/dsh-collab/swap', input);
+}
+
+export async function steerNodeAction(input: {
+  runId: string;
+  nodeId: string;
+  text: string;
+}): Promise<{ ok: boolean; liveDelivered?: boolean; error?: string }> {
+  const res = await fetch('/api/dsh-collab/steer', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   });
-  const body = (await res.json()) as { ok?: boolean; error?: string; run?: RunState };
-  if (res.ok && body.run) {
-    upsertRun(body.run);
-    return { ok: true };
-  }
-  return { ok: false, error: body.error ?? 'Approve failed' };
+  const body = (await res.json()) as { ok?: boolean; liveDelivered?: boolean; error?: string };
+  return { ok: Boolean(res.ok && body.ok), liveDelivered: body.liveDelivered, error: body.error };
+}
+
+export function pauseRunAction(runId: string): Promise<{ ok: boolean; error?: string }> {
+  return postJsonAction('/api/dsh-collab/pause', { runId });
+}
+
+export function resumeRunAction(runId: string): Promise<{ ok: boolean; error?: string }> {
+  return postJsonAction('/api/dsh-collab/resume', { runId });
+}
+
+export function resolveHumanAction(input: {
+  runId: string;
+  nodeId: string;
+  action: 'retry' | 'skip' | 'cancel';
+  guidance?: string;
+  nextRoute?: WorkerRoute;
+}): Promise<{ ok: boolean; error?: string }> {
+  return postJsonAction('/api/dsh-collab/resolve-human', input);
 }

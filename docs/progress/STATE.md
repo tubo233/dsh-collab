@@ -1,17 +1,17 @@
 # Development State
 
-Updated: 2026-11-30 10:56　By: Execution Model
-Current Milestone: M2 Complete -> Starting M3　Branch: m2-worktree-drivers
-Last Green Commit: m2-worktree-drivers (`npm run check` 9/9 pass)
+Updated: 2026-11-30 11:12　By: Execution Model
+Current Milestone: M3 Complete -> Starting M4　Branch: m3-routing-resilience-ui
+Last Green Commit: m3-routing-resilience-ui (`npm run check` 13/13 pass)
 Spec Blob Hash: 765a22b27f0447a3af48b95d3f0acaef1a9efba1
 
 ## In Progress
-- Starting M3 (`m3-routing-resilience-ui`): model/CLI scanner, leaderboard/battle history, resilient orchestrator + review loop, and full UI v2 React workbench.
+- Starting M4 (`m4-drivers-workflows-portable`): Claude/Grok/AGY/Qwen/OpenCode/Gemini/Pi/ACP drivers + `PROJECT.md` / `.acflow.json` SSRF fence / `.acbundle` zip export-import.
 
 ## Next
-1. Implement `src/runtime/scanner.ts` (CLI + `ctx.llm` dynamic discovery + 5 hot-reload listeners + `credentials.describe`).
-2. Implement `src/runtime/leaderboard.ts` and full `src/runtime/orchestrator.ts` (breakers, quota modes, 4-window HMR recovery, live steer, in-step review).
-3. Upgrade `src/client/*` with full UI v2 (`ComposePanel`, `PlanReviewPanel`, `RunFlowPanel`, `DagCanvas`, `StepDrawer`, `InboxPanel`) and pass `tests/recovery-hmr.test.ts`.
+1. Implement `src/drivers/claude.ts`, `src/drivers/cli-generic.ts`, `src/drivers/acp.ts`, and register in `src/server/index.ts`.
+2. Implement `src/runtime/portable.ts` (`PROJECT.md`, `.acflow.json`, `.acbundle`).
+3. Write & pass `tests/drivers-contract.test.ts` and `tests/security-portable.test.ts`.
 
 ## Active ADRs
 - None yet.

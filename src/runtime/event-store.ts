@@ -2,6 +2,7 @@ import { appendFile, mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { redactSecrets } from '../core/handoff.js';
 import type {
+  AccountGroupBreakerState,
   AttemptRecord,
   NodeRuntimeState,
   PlanSpec,
@@ -16,13 +17,16 @@ export type DomainEventType =
   | 'run.status_changed'
   | 'run.paused'
   | 'run.resumed'
+  | 'run.spend_updated'
   | 'node.status_changed'
   | 'node.assignment_swapped'
   | 'node.locked_for_attempt'
+  | 'node.steer_queued'
   | 'attempt.intent_spawn'
   | 'attempt.started'
   | 'attempt.updated'
   | 'attempt.ended'
+  | 'breaker.updated'
   | 'git.intent_publish'
   | 'git.published'
   | 'notice.queued'
@@ -49,9 +53,11 @@ export interface TranscriptItem {
   meta?: Record<string, unknown>;
 }
 
+let atomicTmpSeq = 0;
+
 export async function atomicWriteFile(filePath: string, content: string): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${++atomicTmpSeq}.tmp`;
   const fh = await open(tmpPath, 'w');
   try {
     await fh.writeFile(content, 'utf8');
@@ -59,7 +65,19 @@ export async function atomicWriteFile(filePath: string, content: string): Promis
   } finally {
     await fh.close();
   }
-  await rename(tmpPath, filePath);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await rename(tmpPath, filePath);
+      return;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if ((code === 'EPERM' || code === 'EACCES') && attempt < 4) {
+        await new Promise((r) => setTimeout(r, 15 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 export function applyDomainEvent(state: RunState | null, ev: DomainEvent): RunState {
@@ -156,10 +174,50 @@ export function applyDomainEvent(state: RunState | null, ev: DomainEvent): RunSt
         integrationTipOid: ev.payload.candidateOid as string,
       };
     }
+    case 'breaker.updated': {
+      const groupId = ev.payload.groupId as string;
+      const breaker = ev.payload.breaker as AccountGroupBreakerState;
+      return {
+        ...next,
+        breakers: { ...(next.breakers ?? {}), [groupId]: breaker },
+      };
+    }
+    case 'run.spend_updated': {
+      const totalEstimatedSpendUsd =
+        typeof ev.payload.totalEstimatedSpendUsd === 'number'
+          ? ev.payload.totalEstimatedSpendUsd
+          : next.totalEstimatedSpendUsd;
+      return { ...next, totalEstimatedSpendUsd };
+    }
+    case 'node.steer_queued': {
+      const nodeId = ev.payload.nodeId as string;
+      const text = ev.payload.text as string;
+      const prevList = next.pendingSteers?.[nodeId] ?? [];
+      return {
+        ...next,
+        pendingSteers: { ...(next.pendingSteers ?? {}), [nodeId]: [...prevList, text] },
+      };
+    }
+    case 'notice.queued': {
+      const noticeId = ev.payload.noticeId as string;
+      const text = ev.payload.text as string;
+      return {
+        ...next,
+        pendingNotices: {
+          ...(next.pendingNotices ?? {}),
+          [noticeId]: { noticeId, text, createdAt: ev.timestamp },
+        },
+      };
+    }
+    case 'notice.delivered': {
+      const noticeId = ev.payload.noticeId as string;
+      if (!next.pendingNotices?.[noticeId]) return next;
+      const rest = { ...next.pendingNotices };
+      delete rest[noticeId];
+      return { ...next, pendingNotices: rest };
+    }
     case 'attempt.intent_spawn':
     case 'git.intent_publish':
-    case 'notice.queued':
-    case 'notice.delivered':
       return next;
   }
 }
@@ -172,6 +230,7 @@ export class RunEventStore {
   private writeQueue: Promise<void> = Promise.resolve();
   private transcriptQueues = new Map<string, Promise<void>>();
   private transcriptOffsets = new Map<string, number>();
+  private transcriptBytes = new Map<string, number>();
   private lastSeq = 0;
   private cachedState: RunState | null = null;
   private secrets: string[] = [];
@@ -235,12 +294,14 @@ export class RunEventStore {
       await mkdir(this.transcriptsDir, { recursive: true });
       const file = join(this.transcriptsDir, `${attemptId}.jsonl`);
       let offset = this.transcriptOffsets.get(attemptId);
-      const existing = offset === undefined ? await readFile(file, 'utf8').catch(() => '') : '';
-      if (offset === undefined) {
+      let currentBytes = this.transcriptBytes.get(attemptId);
+      if (offset === undefined || currentBytes === undefined) {
+        const existing = await readFile(file, 'utf8').catch(() => '');
         offset = existing === '' ? 0 : existing.split('\n').filter((l) => l.length > 0).length;
+        currentBytes = existing !== '' ? Buffer.byteLength(existing, 'utf8') : 0;
+        this.transcriptBytes.set(attemptId, currentBytes);
       }
-      const statSize = existing !== '' ? Buffer.byteLength(existing, 'utf8') : 0;
-      if (statSize >= maxBytes) {
+      if (currentBytes >= maxBytes) {
         result = { ...item, attemptId, offset };
         return;
       }
@@ -250,8 +311,11 @@ export class RunEventStore {
         offset,
         text: redactSecrets(item.text, this.secrets),
       };
-      await appendFile(file, JSON.stringify(record) + '\n', 'utf8');
+      const serialized = JSON.stringify(record) + '\n';
+      const deltaBytes = Buffer.byteLength(serialized, 'utf8');
+      await appendFile(file, serialized, 'utf8');
       this.transcriptOffsets.set(attemptId, offset + 1);
+      this.transcriptBytes.set(attemptId, currentBytes + deltaBytes);
       result = record;
     });
     this.transcriptQueues.set(attemptId, next.catch(() => {}));

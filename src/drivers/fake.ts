@@ -9,11 +9,19 @@ export interface FakeBehavior {
   exitCode?: number;
 }
 
+export type FakeBehaviorResolver = (spec: WorkerSessionSpec) => FakeBehavior | undefined;
+
 export class FakeWorkerDriver implements WorkerDriver {
   readonly id = 'fake';
   readonly supportsSteer = true;
   readonly startCalls: WorkerSessionSpec[] = [];
   private behaviors = new Map<string, FakeBehavior[]>();
+  private resolver?: FakeBehaviorResolver;
+
+  constructor(resolver?: FakeBehaviorResolver) {
+    this.resolver = resolver;
+  }
+
   private defaultBehavior: FakeBehavior = {
     delayMs: 10,
     events: [
@@ -33,8 +41,9 @@ export class FakeWorkerDriver implements WorkerDriver {
 
   async start(spec: WorkerSessionSpec, signal: AbortSignal): Promise<WorkerSession> {
     this.startCalls.push(spec);
+    const dynamic = this.resolver?.(spec);
     const queue = this.behaviors.get(spec.nodeId);
-    const behavior = queue && queue.length > 0 ? queue.shift()! : this.defaultBehavior;
+    const behavior = dynamic ?? (queue && queue.length > 0 ? queue.shift()! : this.defaultBehavior);
 
     let aborted = false;
     const steeredMessages: string[] = [];

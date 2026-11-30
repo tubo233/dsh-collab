@@ -6,7 +6,7 @@ export type NormalizedWorkerEvent =
   | { kind: 'tool_call'; toolName: string; argsSummary?: string }
   | { kind: 'tool_result'; toolName: string; ok: boolean; summary?: string }
   | { kind: 'file_change'; path: string; op: 'add' | 'modify' | 'delete' }
-  | { kind: 'usage'; inputTokens: number; cachedInputTokens: number; outputTokens: number }
+  | { kind: 'usage'; inputTokens: number; cachedInputTokens: number; outputTokens: number; estimatedCostUsd?: number }
   | { kind: 'turn_end'; exitCode: number; summary?: string }
   | { kind: 'error'; errorKind: ErrorKind; message: string };
 

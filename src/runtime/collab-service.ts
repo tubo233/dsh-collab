@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { computeDownstreamBlockedIds, computeReadyNodeIds } from '../core/dag.js';
+import { computeReadyNodeIds } from '../core/dag.js';
 import { rankCandidatesForTask, type ScoredCandidate } from '../core/routing.js';
 import { computePlanFreezeHash, validatePlanSpec } from '../core/schema.js';
 import {
@@ -10,7 +10,6 @@ import {
   transitionNodeStatus,
 } from '../core/state-machine.js';
 import type {
-  AttemptRecord,
   LeaderboardEntry,
   LocalBattleRecord,
   ModelCatalogEntry,
@@ -20,10 +19,18 @@ import type {
   TaskType,
   WorkerRoute,
 } from '../core/types.js';
-import type { WorkerDriver } from '../drivers/types.js';
+import type { WorkerDriver, WorkerSession } from '../drivers/types.js';
 import { FakeWorkerDriver } from '../drivers/fake.js';
-import { RunEventStore, type TranscriptItem } from './event-store.js';
+import { type DomainEvent, RunEventStore, type TranscriptItem } from './event-store.js';
+import {
+  type CrossFamilyReviewRunner,
+  executeResilientNode,
+  type ManagedRunRecord,
+  type OrchestratorContext,
+  reconcileRunAfterCrash,
+} from './orchestrator.js';
 import { PhysicalRepoLockManager, resolvePhysicalRepoIdentity } from './repo-lock.js';
+import { isGitRepository } from './worktree.js';
 
 export type StreamListener = (event: {
   channel: 'run' | 'transcript';
@@ -46,7 +53,7 @@ export interface NoticeCallback {
 export class CollabService {
   readonly stateDirName: string;
   readonly lockManager: PhysicalRepoLockManager;
-  private runs = new Map<string, { state: RunState; store: RunEventStore; repoKeyHash: string; ownerId: string; lockEpoch: number }>();
+  private runs = new Map<string, ManagedRunRecord>();
   private drivers = new Map<string, WorkerDriver>();
   private catalog: ModelCatalogEntry[] = [];
   private leaderboards: LeaderboardEntry[] = [];
@@ -54,13 +61,33 @@ export class CollabService {
   private aliases: Record<string, string> = {};
   private listeners = new Set<StreamListener>();
   private noticeCallback?: NoticeCallback;
-  private activeAbortControllers = new Map<string, AbortController>();
+  private activeSessions = new Map<string, { session: WorkerSession; abort: AbortController }>();
+  private activeDriveLoops = new Map<string, Promise<void>>();
+  private wakeupTimers = new Set<ReturnType<typeof setTimeout>>();
   private approvingRuns = new Set<string>();
   private disposed = false;
+  private reviewRunner?: CrossFamilyReviewRunner;
+  private quotaWaitScale?: number;
+  private worktreesRoot?: string;
+  private nowFn?: () => number;
+  private onAttemptCompleted?: OrchestratorContext['onAttemptCompleted'];
 
-  constructor(opts: { stateDirName?: string; locksRoot?: string } = {}) {
+  constructor(opts: {
+    stateDirName?: string;
+    locksRoot?: string;
+    worktreesRoot?: string;
+    now?: () => number;
+    reviewRunner?: CrossFamilyReviewRunner;
+    quotaWaitScale?: number;
+    onAttemptCompleted?: OrchestratorContext['onAttemptCompleted'];
+  } = {}) {
     this.stateDirName = opts.stateDirName ?? '.collab';
     this.lockManager = new PhysicalRepoLockManager(opts.locksRoot);
+    this.worktreesRoot = opts.worktreesRoot;
+    this.nowFn = opts.now;
+    this.reviewRunner = opts.reviewRunner;
+    this.quotaWaitScale = opts.quotaWaitScale;
+    this.onAttemptCompleted = opts.onAttemptCompleted;
     this.registerDriver(new FakeWorkerDriver());
   }
 
@@ -74,6 +101,11 @@ export class CollabService {
 
   setCatalog(catalog: ModelCatalogEntry[]): void {
     this.catalog = catalog;
+    this.emitStream({
+      channel: 'run',
+      runId: '__catalog__',
+      data: { type: 'catalog.updated', catalog },
+    });
   }
 
   getCatalog(): ModelCatalogEntry[] {
@@ -127,6 +159,75 @@ export class CollabService {
     const entry = this.runs.get(runId);
     if (!entry) return [];
     return entry.store.readTranscript(attemptId, sinceOffset);
+  }
+
+  private async appendAndBroadcast(
+    rec: ManagedRunRecord,
+    type: DomainEvent['type'],
+    payload: Record<string, unknown>,
+    opts?: { attemptId?: string; operationId?: string },
+  ): Promise<DomainEvent> {
+    const ev = await rec.store.append(type, payload, {
+      epoch: rec.lockEpoch,
+      runId: rec.state.runId,
+      attemptId: opts?.attemptId,
+      operationId: opts?.operationId,
+    });
+    rec.state = rec.store.getState()!;
+    this.emitStream({
+      channel: 'run',
+      runId: rec.state.runId,
+      seq: ev.seq,
+      data: { type: ev.type, state: rec.state },
+    });
+    return ev;
+  }
+
+  private async emitDurableNotice(rec: ManagedRunRecord, text: string, existingNoticeId?: string): Promise<void> {
+    const noticeId = existingNoticeId ?? `${rec.state.runId}:${rec.state.lastSeq + 1}`;
+    if (!existingNoticeId) {
+      await this.appendAndBroadcast(rec, 'notice.queued', { noticeId, text });
+    }
+    if (this.noticeCallback) {
+      await this.noticeCallback({
+        noticeId,
+        runId: rec.state.runId,
+        captainSessionId: rec.state.captainSessionId,
+        text,
+      });
+      await this.appendAndBroadcast(rec, 'notice.delivered', { noticeId });
+    }
+  }
+
+  private createOrchestratorContext(): OrchestratorContext {
+    return {
+      stateDirName: this.stateDirName,
+      worktreesRoot: this.worktreesRoot,
+      now: this.nowFn,
+      getDriver: (id) => this.getDriver(id),
+      getCatalog: () => this.catalog,
+      emitStream: (ev) => this.emitStream(ev),
+      appendAndBroadcast: (rec, type, payload, opts) => this.appendAndBroadcast(rec, type, payload, opts),
+      emitDurableNotice: (rec, text, noticeId) => this.emitDurableNotice(rec, text, noticeId),
+      scheduleWakeup: (_runId, delayMs, cb) => {
+        const timer = setTimeout(() => {
+          this.wakeupTimers.delete(timer);
+          if (!this.disposed) void cb();
+        }, delayMs);
+        timer.unref?.();
+        this.wakeupTimers.add(timer);
+      },
+      registerSession: (attemptId, session, abort) => {
+        this.activeSessions.set(attemptId, { session, abort });
+      },
+      unregisterSession: (attemptId) => {
+        this.activeSessions.delete(attemptId);
+      },
+      isDisposed: () => this.disposed,
+      reviewRunner: this.reviewRunner,
+      quotaWaitScale: this.quotaWaitScale,
+      onAttemptCompleted: this.onAttemptCompleted,
+    };
   }
 
   async proposePlan(input: {
@@ -186,6 +287,9 @@ export class CollabService {
       plan: input.plan,
       nodes,
       attempts: {},
+      breakers: {},
+      pendingSteers: {},
+      pendingNotices: {},
       lastSeq: 0,
       epoch: lock.epoch,
       createdAt: now,
@@ -196,9 +300,44 @@ export class CollabService {
 
     const ev = await store.append('run.created', { initialState }, { epoch: lock.epoch, runId });
     const state = store.getState()!;
-    this.runs.set(runId, { state, store, repoKeyHash: repo.repoKeyHash, ownerId, lockEpoch: lock.epoch });
+    const isGitRepo = await isGitRepository(input.workspacePath);
+    this.runs.set(runId, { state, store, repoKeyHash: repo.repoKeyHash, ownerId, lockEpoch: lock.epoch, isGitRepo });
     this.emitStream({ channel: 'run', runId, seq: ev.seq, data: { type: ev.type, state } });
     return { run: state, softWarnings: validation.softWarnings };
+  }
+
+  /** Recovers a persisted run after host restart / HMR and reconciles all 4 crash windows. */
+  async recoverRun(input: { workspacePath: string; runId: string; autoResume?: boolean }): Promise<RunState> {
+    const repo = await resolvePhysicalRepoIdentity(input.workspacePath);
+    const runDir = join(input.workspacePath, this.stateDirName, 'runs', input.runId);
+    const store = new RunEventStore(runDir);
+    const { state, events } = await store.loadOrReplay();
+    if (!state) throw new Error(`RUN_NOT_FOUND_ON_DISK: ${input.runId}`);
+
+    const ownerId = `collab-${process.pid}-${randomUUID().slice(0, 6)}`;
+    const lock = await this.lockManager.acquire({
+      repoKeyHash: repo.repoKeyHash,
+      repoCommonDir: repo.repoCommonDir,
+      ownerId,
+      runId: input.runId,
+    });
+    const isGitRepo = await isGitRepository(input.workspacePath);
+    const rec: ManagedRunRecord = {
+      state,
+      store,
+      repoKeyHash: repo.repoKeyHash,
+      ownerId,
+      lockEpoch: lock.epoch,
+      isGitRepo,
+    };
+    this.runs.set(input.runId, rec);
+
+    const orch = this.createOrchestratorContext();
+    await reconcileRunAfterCrash(orch, rec, events);
+    if ((input.autoResume ?? true) && rec.state.approvedByUser && !rec.state.paused && rec.state.status === 'running') {
+      void this.kickDriveRun(input.runId);
+    }
+    return rec.state;
   }
 
   async revisePlan(input: {
@@ -220,9 +359,7 @@ export class CollabService {
         `PLAN_VALIDATION_FAILED: ${validation.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
       );
     }
-    const ev = await rec.store.append('run.plan_revised', { plan: input.plan }, { epoch: rec.lockEpoch, runId: input.runId });
-    rec.state = rec.store.getState()!;
-    this.emitStream({ channel: 'run', runId: input.runId, seq: ev.seq, data: { type: ev.type, state: rec.state } });
+    await this.appendAndBroadcast(rec, 'run.plan_revised', { plan: input.plan });
     return { run: rec.state, softWarnings: validation.softWarnings };
   }
 
@@ -238,17 +375,10 @@ export class CollabService {
     const current = rec.state.nodes[input.nodeId];
     if (!current) throw new Error(`NODE_NOT_FOUND: ${input.nodeId}`);
     const nextNode = swapUnstartedAssignment(current, input.expectedVersion, input.nextRoute, input.reason);
-    const ev = await rec.store.append(
-      'node.assignment_swapped',
-      { nodeId: input.nodeId, nodeState: nextNode },
-      { epoch: rec.lockEpoch, runId: input.runId },
-    );
-    rec.state = rec.store.getState()!;
-    this.emitStream({ channel: 'run', runId: input.runId, seq: ev.seq, data: { type: ev.type, state: rec.state } });
+    await this.appendAndBroadcast(rec, 'node.assignment_swapped', { nodeId: input.nodeId, nodeState: nextNode });
     return rec.state;
   }
 
-  /** Approve plan with mandatory hash & revision binding (triggered ONLY by user UI/explicit action). */
   async approveAndRun(input: {
     runId: string;
     planHash: string;
@@ -258,7 +388,6 @@ export class CollabService {
     const rec = this.runs.get(input.runId);
     if (!rec) throw new Error(`RUN_NOT_FOUND: ${input.runId}`);
     if (rec.state.approvedByUser || this.approvingRuns.has(input.runId)) {
-      // Idempotent duplicate click guard (sync + async)
       return rec.state;
     }
     if (input.captainSessionId && rec.state.captainSessionId !== input.captainSessionId) {
@@ -269,25 +398,114 @@ export class CollabService {
     }
     const computedHash = computePlanFreezeHash(rec.state.plan);
     if (computedHash !== input.planHash) {
-      throw new Error(`PLAN_HASH_MISMATCH: 方案内容已变化，请刷新后再批准`);
+      throw new Error('PLAN_HASH_MISMATCH: 方案内容已变化，请刷新后再批准');
     }
 
     this.approvingRuns.add(input.runId);
     try {
-      const ev = await rec.store.append('run.approved', { planHash: computedHash }, { epoch: rec.lockEpoch, runId: input.runId });
-      rec.state = rec.store.getState()!;
-      this.emitStream({ channel: 'run', runId: input.runId, seq: ev.seq, data: { type: ev.type, state: rec.state } });
-
-      void this.driveRun(input.runId);
+      await this.appendAndBroadcast(rec, 'run.approved', { planHash: computedHash });
+      void this.kickDriveRun(input.runId);
       return rec.state;
     } finally {
       this.approvingRuns.delete(input.runId);
     }
   }
 
+  async steerNode(runId: string, nodeId: string, text: string): Promise<{ liveDelivered: boolean }> {
+    const rec = this.runs.get(runId);
+    if (!rec) throw new Error(`RUN_NOT_FOUND: ${runId}`);
+    const node = rec.state.nodes[nodeId];
+    if (!node) throw new Error(`NODE_NOT_FOUND: ${nodeId}`);
+
+    await this.appendAndBroadcast(rec, 'node.steer_queued', { nodeId, text });
+    const active = node.activeAttemptId ? this.activeSessions.get(node.activeAttemptId) : undefined;
+    if (active?.session.steer) {
+      await active.session.steer(text);
+      return { liveDelivered: true };
+    }
+    return { liveDelivered: false };
+  }
+
+  async pauseRun(runId: string): Promise<RunState> {
+    const rec = this.runs.get(runId);
+    if (!rec) throw new Error(`RUN_NOT_FOUND: ${runId}`);
+    if (!rec.state.paused) {
+      await this.appendAndBroadcast(rec, 'run.paused', {});
+    }
+    return rec.state;
+  }
+
+  async resumeRun(runId: string): Promise<RunState> {
+    const rec = this.runs.get(runId);
+    if (!rec) throw new Error(`RUN_NOT_FOUND: ${runId}`);
+    if (rec.state.paused || rec.state.status === 'needs_attention') {
+      await this.appendAndBroadcast(rec, 'run.resumed', {});
+      void this.kickDriveRun(runId);
+    }
+    return rec.state;
+  }
+
+  async resolveHumanIntervention(input: {
+    runId: string;
+    nodeId: string;
+    action: 'retry' | 'skip' | 'cancel';
+    guidance?: string;
+    nextRoute?: WorkerRoute;
+  }): Promise<RunState> {
+    const rec = this.runs.get(input.runId);
+    if (!rec) throw new Error(`RUN_NOT_FOUND: ${input.runId}`);
+    const node = rec.state.nodes[input.nodeId];
+    if (!node) throw new Error(`NODE_NOT_FOUND: ${input.nodeId}`);
+    if (node.status !== 'waiting_human') {
+      throw new Error(`INVALID_STATE: 节点 ${input.nodeId} 当前为 ${node.status}，不在等待人工处理状态`);
+    }
+
+    if (input.action === 'skip') {
+      const skipped = transitionNodeStatus({ ...node, waitingReason: undefined }, 'skipped');
+      await this.appendAndBroadcast(rec, 'node.status_changed', { nodeId: input.nodeId, nodeState: skipped });
+    } else if (input.action === 'cancel') {
+      const cancelled = transitionNodeStatus({ ...node, waitingReason: undefined }, 'cancelled');
+      await this.appendAndBroadcast(rec, 'node.status_changed', { nodeId: input.nodeId, nodeState: cancelled });
+    } else {
+      const notes = [...(node.pendingHandoffNotes ?? []), ...(input.guidance ? [`人工批示：${input.guidance}`] : [])];
+      const nextAssignment = input.nextRoute
+        ? { ...input.nextRoute, pinnedByUser: true, rationale: input.guidance ?? '人工指定重跑' }
+        : node.assignment;
+      const ready = transitionNodeStatus(
+        {
+          ...node,
+          assignment: nextAssignment,
+          swappedFromInitial: Boolean(input.nextRoute) || node.swappedFromInitial,
+          pendingHandoffNotes: notes,
+          waitingReason: undefined,
+        },
+        'ready',
+      );
+      await this.appendAndBroadcast(rec, 'node.status_changed', { nodeId: input.nodeId, nodeState: ready });
+    }
+
+    if (rec.state.status === 'needs_attention') {
+      await this.appendAndBroadcast(rec, 'run.status_changed', { status: 'running' });
+    }
+    void this.kickDriveRun(input.runId);
+    return rec.state;
+  }
+
+  private async kickDriveRun(runId: string): Promise<void> {
+    if (this.activeDriveLoops.has(runId)) return this.activeDriveLoops.get(runId);
+    const loop = this.driveRun(runId).finally(() => {
+      if (this.activeDriveLoops.get(runId) === loop) {
+        this.activeDriveLoops.delete(runId);
+      }
+    });
+    this.activeDriveLoops.set(runId, loop);
+    return loop;
+  }
+
   private async driveRun(runId: string): Promise<void> {
     const rec = this.runs.get(runId);
     if (!rec || this.disposed) return;
+    const orch = this.createOrchestratorContext();
 
     while (!this.disposed) {
       const state = rec.state;
@@ -296,212 +514,58 @@ export class CollabService {
       const readyIds = computeReadyNodeIds(state.plan.nodes, state.nodes);
       for (const nodeId of readyIds) {
         const nodeState = transitionNodeStatus(rec.state.nodes[nodeId]!, 'ready');
-        const ev = await rec.store.append(
-          'node.status_changed',
-          { nodeId, nodeState },
-          { epoch: rec.lockEpoch, runId },
-        );
-        rec.state = rec.store.getState()!;
-        this.emitStream({ channel: 'run', runId, seq: ev.seq, data: { type: ev.type, state: rec.state } });
+        await this.appendAndBroadcast(rec, 'node.status_changed', { nodeId, nodeState });
       }
 
       const toRun = Object.values(rec.state.nodes).filter((n) => n.status === 'ready');
       if (toRun.length === 0) {
+        const waitingQuotaOrHuman = Object.values(rec.state.nodes).some(
+          (n) => n.status === 'waiting_quota' || n.status === 'waiting_human' || n.status === 'active' || n.status === 'verifying' || n.status === 'merging',
+        );
         const allTerminal = Object.values(rec.state.nodes).every((n) => TERMINAL_NODE_STATUSES.has(n.status));
-        if (allTerminal) {
+        if (allTerminal && !waitingQuotaOrHuman) {
           const allOk = Object.values(rec.state.nodes).every((n) => n.status === 'succeeded' || n.status === 'skipped');
           const nextStatus = allOk ? 'awaiting_acceptance' : 'needs_attention';
-          const ev = await rec.store.append(
-            'run.status_changed',
-            { status: nextStatus },
-            { epoch: rec.lockEpoch, runId },
-          );
-          rec.state = rec.store.getState()!;
-          this.emitStream({ channel: 'run', runId, seq: ev.seq, data: { type: ev.type, state: rec.state } });
-          await this.emitWakeupNotice(
-            rec.state,
+          await this.emitDurableNotice(
+            rec,
             allOk
               ? `协作运行 ${runId} 所有步骤已完成，请检查结果并向用户汇报总验收。`
               : `协作运行 ${runId} 部分步骤失败并进入待处理状态，请查看并决定下一步处理。`,
           );
+          await this.appendAndBroadcast(rec, 'run.status_changed', { status: nextStatus });
           await this.lockManager.release(rec.repoKeyHash, rec.ownerId, rec.lockEpoch);
         }
         break;
       }
 
-      await Promise.all(toRun.map((n) => this.executeNode(runId, n.nodeId)));
-    }
-  }
+      // Non-Git repositories serialize workspace-write steps to prevent file race corruption
+      const batch = !rec.isGitRepo ? [toRun[0]!] : toRun;
 
-  private async executeNode(runId: string, nodeId: string): Promise<void> {
-    const rec = this.runs.get(runId);
-    if (!rec) return;
-    const planNode = rec.state.plan.nodes.find((n) => n.id === nodeId);
-    const nodeRt = rec.state.nodes[nodeId];
-    if (!planNode || !nodeRt || nodeRt.status !== 'ready') return;
-
-    const attemptId = `att-${randomUUID().slice(0, 8)}`;
-    const locked = lockNodeForAttempt(nodeRt, nodeRt.version, attemptId);
-    const lockEv = await rec.store.append(
-      'node.locked_for_attempt',
-      { nodeId, nodeState: locked },
-      { epoch: rec.lockEpoch, runId, attemptId },
-    );
-    rec.state = rec.store.getState()!;
-    this.emitStream({ channel: 'run', runId, seq: lockEv.seq, data: { type: lockEv.type, state: rec.state } });
-
-    const attempt: AttemptRecord = {
-      id: attemptId,
-      nodeId,
-      attemptNumber: locked.attemptsUsed,
-      route: locked.assignment,
-      status: 'running',
-      isFallback: false,
-      startedAt: new Date().toISOString(),
-    };
-    const startEv = await rec.store.append('attempt.started', { attempt }, { epoch: rec.lockEpoch, runId, attemptId });
-    rec.state = rec.store.getState()!;
-    this.emitStream({ channel: 'run', runId, seq: startEv.seq, data: { type: startEv.type, state: rec.state } });
-
-    const driver = this.getDriver(locked.assignment.agent);
-    if (!driver) {
-      const ended: AttemptRecord = {
-        ...attempt,
-        status: 'ended',
-        outcome: 'errored',
-        errorKind: 'unknown',
-        errorMessage: `Driver "${locked.assignment.agent}" is not registered`,
-        endedAt: new Date().toISOString(),
-      };
-      await rec.store.append('attempt.ended', { attempt: ended }, { epoch: rec.lockEpoch, runId, attemptId });
-      const failedNode = transitionNodeStatus({ ...rec.state.nodes[nodeId]!, activeAttemptId: undefined }, 'failed');
-      await rec.store.append('node.status_changed', { nodeId, nodeState: failedNode }, { epoch: rec.lockEpoch, runId });
-      rec.state = rec.store.getState()!;
-      return;
-    }
-
-    const abortController = new AbortController();
-    this.activeAbortControllers.set(attemptId, abortController);
-    let failed = false;
-    let errorMsg = '';
-
-    try {
-      const session = await driver.start(
-        {
-          attemptId,
-          runId,
-          nodeId,
-          route: locked.assignment,
-          cwd: rec.state.workspacePath,
-          permission: planNode.permission,
-          briefPath: join(rec.state.workspacePath, this.stateDirName, 'runs', runId, `${nodeId}.brief.md`),
-          promptText: planNode.brief,
-          captainSessionId: rec.state.captainSessionId,
-        },
-        abortController.signal,
+      await Promise.all(
+        batch.map((n) =>
+          executeResilientNode(
+            orch,
+            rec,
+            n.nodeId,
+            lockNodeForAttempt,
+            () => this.kickDriveRun(runId),
+          ),
+        ),
       );
-
-      for await (const ev of session.events) {
-        if (ev.kind === 'error') {
-          failed = true;
-          errorMsg = ev.message;
-        }
-        const text =
-          ev.kind === 'message_delta' || ev.kind === 'thinking_delta'
-            ? ev.text
-            : ev.kind === 'tool_call'
-              ? `${ev.toolName} ${ev.argsSummary ?? ''}`.trim()
-              : ev.kind === 'tool_result'
-                ? `${ev.toolName}: ${ev.ok ? 'ok' : 'fail'} ${ev.summary ?? ''}`.trim()
-                : ev.kind === 'file_change'
-                  ? `${ev.op} ${ev.path}`
-                  : ev.kind === 'error'
-                    ? ev.message
-                    : ev.kind === 'turn_end'
-                      ? ev.summary ?? `exit ${ev.exitCode}`
-                      : `tokens=${ev.inputTokens}/${ev.outputTokens}`;
-        const item = await rec.store.appendTranscript(attemptId, {
-          timestamp: new Date().toISOString(),
-          kind: ev.kind === 'usage' || ev.kind === 'turn_end' ? 'status' : ev.kind,
-          text,
-        });
-        this.emitStream({
-          channel: 'transcript',
-          runId,
-          attemptId,
-          offset: item.offset,
-          data: item,
-        });
-      }
-    } catch (err) {
-      failed = true;
-      errorMsg = err instanceof Error ? err.message : String(err);
-    } finally {
-      this.activeAbortControllers.delete(attemptId);
     }
-
-    const endedAttempt: AttemptRecord = {
-      ...attempt,
-      status: 'ended',
-      outcome: failed ? 'errored' : 'delivered',
-      ...(failed ? { errorKind: 'task_failure', errorMessage: errorMsg } : {}),
-      endedAt: new Date().toISOString(),
-    };
-    await rec.store.append('attempt.ended', { attempt: endedAttempt }, { epoch: rec.lockEpoch, runId, attemptId });
-    rec.state = rec.store.getState()!;
-
-    if (failed) {
-      const failedState = transitionNodeStatus({ ...rec.state.nodes[nodeId]!, activeAttemptId: undefined }, 'failed');
-      const nodeEv = await rec.store.append(
-        'node.status_changed',
-        { nodeId, nodeState: failedState },
-        { epoch: rec.lockEpoch, runId },
-      );
-      rec.state = rec.store.getState()!;
-      this.emitStream({ channel: 'run', runId, seq: nodeEv.seq, data: { type: nodeEv.type, state: rec.state } });
-
-      const blockedIds = computeDownstreamBlockedIds(nodeId, rec.state.plan.nodes, rec.state.nodes);
-      for (const bId of blockedIds) {
-        const bNode = transitionNodeStatus({ ...rec.state.nodes[bId]!, blockedBy: [nodeId] }, 'blocked');
-        await rec.store.append('node.status_changed', { nodeId: bId, nodeState: bNode }, { epoch: rec.lockEpoch, runId });
-      }
-      rec.state = rec.store.getState()!;
-    } else {
-      const verifyingState = transitionNodeStatus({ ...rec.state.nodes[nodeId]!, activeAttemptId: undefined }, 'verifying');
-      await rec.store.append('node.status_changed', { nodeId, nodeState: verifyingState }, { epoch: rec.lockEpoch, runId });
-      rec.state = rec.store.getState()!;
-
-      const mergingState = transitionNodeStatus(rec.state.nodes[nodeId]!, 'merging');
-      await rec.store.append('node.status_changed', { nodeId, nodeState: mergingState }, { epoch: rec.lockEpoch, runId });
-      rec.state = rec.store.getState()!;
-
-      const succeededState = transitionNodeStatus(rec.state.nodes[nodeId]!, 'succeeded');
-      const nodeEv = await rec.store.append(
-        'node.status_changed',
-        { nodeId, nodeState: succeededState },
-        { epoch: rec.lockEpoch, runId },
-      );
-      rec.state = rec.store.getState()!;
-      this.emitStream({ channel: 'run', runId, seq: nodeEv.seq, data: { type: nodeEv.type, state: rec.state } });
-    }
-  }
-
-  private async emitWakeupNotice(state: RunState, text: string): Promise<void> {
-    if (!this.noticeCallback) return;
-    await this.noticeCallback({
-      noticeId: `${state.runId}:${state.lastSeq}`,
-      runId: state.runId,
-      captainSessionId: state.captainSessionId,
-      text,
-    });
   }
 
   async dispose(): Promise<void> {
     this.disposed = true;
-    for (const ctrl of this.activeAbortControllers.values()) {
-      ctrl.abort();
+    for (const timer of this.wakeupTimers) {
+      clearTimeout(timer);
     }
-    this.activeAbortControllers.clear();
+    this.wakeupTimers.clear();
+    for (const { abort } of this.activeSessions.values()) {
+      abort.abort();
+    }
+    this.activeSessions.clear();
+    await Promise.allSettled([...this.activeDriveLoops.values()]);
     for (const rec of this.runs.values()) {
       await this.lockManager.release(rec.repoKeyHash, rec.ownerId, rec.lockEpoch).catch(() => {});
     }
