@@ -1,6 +1,9 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
+import { AcpDriver } from '../drivers/acp.js';
+import { ClaudeDriver } from '../drivers/claude.js';
+import { createGenericCliDrivers } from '../drivers/cli-generic.js';
 import { CodexDriver } from '../drivers/codex.js';
 import { DshSubagentDriver } from '../drivers/dsh-subagent.js';
 import { CollabService } from '../runtime/collab-service.js';
@@ -56,6 +59,11 @@ export function apply(ctx: DshHostContext, config: CollabPluginConfig = {}): voi
   const dshDriver = new DshSubagentDriver(() => ctx);
   service.registerDriver(dshDriver);
   service.registerDriver(new CodexDriver());
+  service.registerDriver(new ClaudeDriver());
+  for (const drv of createGenericCliDrivers()) {
+    service.registerDriver(drv);
+  }
+  service.registerDriver(new AcpDriver());
 
   const noticeRelay = new DurableNoticeRelay();
 

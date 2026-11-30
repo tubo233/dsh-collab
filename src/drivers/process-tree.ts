@@ -2,7 +2,9 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { classifyError } from '../core/resilience.js';
 import { getProcessStartTime, isPidAlive } from '../runtime/repo-lock.js';
+import type { NormalizedWorkerEvent, WorkerSession } from './types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -82,6 +84,11 @@ export interface ManagedProcessHandle {
   pid: number;
   startTime: string | null;
   killTree(): Promise<'killed' | 'already_dead' | 'identity_mismatch'>;
+  subscribeOutput(handlers: {
+    onStdout?: (chunk: Buffer) => void;
+    onStderr?: (chunk: Buffer) => void;
+    onClose?: (code: number | null) => void;
+  }): void;
 }
 
 export async function spawnManagedProcess(
@@ -102,12 +109,44 @@ export async function spawnManagedProcess(
     stdio: opts.stdio ?? ['pipe', 'pipe', 'pipe'],
   });
   const pid = child.pid ?? -1;
+
+  // Buffer early stdout/stderr/close events synchronously so fast-exiting CLIs never drop output or close
+  const earlyStdout: Buffer[] = [];
+  const earlyStderr: Buffer[] = [];
+  let closed = false;
+  let closedCode: number | null = null;
+  let subscriber: {
+    onStdout?: (chunk: Buffer) => void;
+    onStderr?: (chunk: Buffer) => void;
+    onClose?: (code: number | null) => void;
+  } | null = null;
+
+  child.stdout?.on('data', (chunk: Buffer) => {
+    if (subscriber) subscriber.onStdout?.(chunk);
+    else earlyStdout.push(chunk);
+  });
+  child.stderr?.on('data', (chunk: Buffer) => {
+    if (subscriber) subscriber.onStderr?.(chunk);
+    else earlyStderr.push(chunk);
+  });
+  child.on('close', (code) => {
+    closed = true;
+    closedCode = code;
+    subscriber?.onClose?.(code);
+  });
+
   const startTime = pid > 0 ? await getProcessStartTime(pid) : null;
 
   return {
     child,
     pid,
     startTime,
+    subscribeOutput(handlers) {
+      subscriber = handlers;
+      for (const c of earlyStdout.splice(0)) handlers.onStdout?.(c);
+      for (const c of earlyStderr.splice(0)) handlers.onStderr?.(c);
+      if (closed) handlers.onClose?.(closedCode);
+    },
     async killTree() {
       if (pid <= 0 || !isPidAlive(pid)) return 'already_dead';
       if (startTime !== null) {
@@ -139,6 +178,123 @@ export async function spawnManagedProcess(
           return 'already_dead';
         }
       }
+    },
+  };
+}
+
+/**
+ * Runs a managed CLI subprocess whose stdout emits JSON/text lines and converts them
+ * into `NormalizedWorkerEvent`s with full process-tree abort cleanup.
+ */
+export async function startStreamingCliSession(opts: {
+  driverLabel: string;
+  executable: ResolvedExecutable;
+  args: readonly string[];
+  cwd: string;
+  env?: Record<string, string>;
+  stdinText?: string;
+  signal: AbortSignal;
+  parseLine: (line: string) => NormalizedWorkerEvent[];
+  detectEmptySuccessAsError?: boolean;
+}): Promise<WorkerSession> {
+  const proc = await spawnManagedProcess(opts.executable, opts.args, {
+    cwd: opts.cwd,
+    env: opts.env ?? buildMinimalEnv(),
+  });
+
+  if (opts.stdinText !== undefined) {
+    proc.child.stdin?.write(opts.stdinText, 'utf8');
+    proc.child.stdin?.end();
+  }
+
+  const onAbort = () => {
+    void proc.killTree();
+  };
+  opts.signal.addEventListener('abort', onAbort, { once: true });
+
+  const events: AsyncIterable<NormalizedWorkerEvent> = {
+    async *[Symbol.asyncIterator]() {
+      const queue: NormalizedWorkerEvent[] = [];
+      let notify: (() => void) | null = null;
+      let ended = false;
+      let stderrAll = '';
+      let sawAssistantContent = false;
+      let sawError = false;
+
+      const push = (ev: NormalizedWorkerEvent) => {
+        if (ev.kind === 'message_delta' && ev.text.trim().length > 0) sawAssistantContent = true;
+        if (ev.kind === 'file_change') sawAssistantContent = true;
+        if (ev.kind === 'error') sawError = true;
+        queue.push(ev);
+        notify?.();
+        notify = null;
+      };
+
+      let buf = '';
+      proc.subscribeOutput({
+        onStdout(chunk) {
+          buf += chunk.toString('utf8');
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() ?? '';
+          for (const line of lines) {
+            for (const ev of opts.parseLine(line)) push(ev);
+          }
+        },
+        onStderr(chunk) {
+          stderrAll += chunk.toString('utf8');
+        },
+        onClose(code) {
+          if (buf.trim()) {
+            for (const ev of opts.parseLine(buf)) push(ev);
+          }
+          const exitCode = code ?? 1;
+          if (exitCode !== 0 && !sawError) {
+            push({
+              kind: 'error',
+              errorKind: classifyError(stderrAll, exitCode),
+              message: stderrAll.trim() || `${opts.driverLabel} exited with code ${exitCode}`,
+            });
+          } else if (
+            exitCode === 0 &&
+            opts.detectEmptySuccessAsError &&
+            !sawAssistantContent &&
+            !sawError
+          ) {
+            push({
+              kind: 'error',
+              errorKind: classifyError(stderrAll || 'empty response with exit 0'),
+              message: `${opts.driverLabel} returned exit 0 with empty response (${stderrAll.trim() || 'possible silent quota/auth rejection'})`,
+            });
+          } else if (!sawError) {
+            push({ kind: 'turn_end', exitCode });
+          }
+          ended = true;
+          opts.signal.removeEventListener('abort', onAbort);
+          notify?.();
+        },
+      });
+
+      while (!ended || queue.length > 0) {
+        if (queue.length > 0) {
+          yield queue.shift()!;
+          continue;
+        }
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+        });
+      }
+    },
+  };
+
+  return {
+    pid: proc.pid,
+    processStartTime: proc.startTime,
+    events,
+    async interrupt() {
+      await proc.killTree();
+    },
+    async dispose() {
+      await proc.killTree();
     },
   };
 }

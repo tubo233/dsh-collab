@@ -66,6 +66,7 @@ export class CollabService {
   private wakeupTimers = new Set<ReturnType<typeof setTimeout>>();
   private approvingRuns = new Set<string>();
   private disposed = false;
+  private secrets: string[] = [];
   private reviewRunner?: CrossFamilyReviewRunner;
   private quotaWaitScale?: number;
   private worktreesRoot?: string;
@@ -106,6 +107,11 @@ export class CollabService {
       runId: '__catalog__',
       data: { type: 'catalog.updated', catalog },
     });
+  }
+
+  setSecrets(secrets: string[]): void {
+    this.secrets = secrets;
+    for (const rec of this.runs.values()) rec.store.setSecrets(secrets);
   }
 
   getCatalog(): ModelCatalogEntry[] {
@@ -247,6 +253,7 @@ export class CollabService {
     const runId = input.runId ?? `run-${randomUUID().slice(0, 8)}`;
     const runDir = join(input.workspacePath, this.stateDirName, 'runs', runId);
     const store = new RunEventStore(runDir);
+    store.setSecrets(this.secrets);
     const ownerId = `collab-${process.pid}-${randomUUID().slice(0, 6)}`;
     const lock = await this.lockManager.acquire({
       repoKeyHash: repo.repoKeyHash,

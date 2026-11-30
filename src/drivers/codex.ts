@@ -142,34 +142,36 @@ export class CodexDriver implements WorkerDriver {
         };
 
         let buf = '';
-        proc.child.stdout?.on('data', (chunk: Buffer) => {
-          buf += chunk.toString('utf8');
-          const lines = buf.split(/\r?\n/);
-          buf = lines.pop() ?? '';
-          for (const line of lines) {
-            for (const ev of parseCodexJsonlLine(line)) push(ev);
-          }
-        });
-        proc.child.stderr?.on('data', (chunk: Buffer) => {
-          stderrAll += chunk.toString('utf8');
-        });
-        proc.child.on('close', (code) => {
-          if (buf.trim()) {
-            for (const ev of parseCodexJsonlLine(buf)) push(ev);
-          }
-          const exitCode = code ?? 1;
-          if (exitCode !== 0 && !queue.some((e) => e.kind === 'error')) {
-            push({
-              kind: 'error',
-              errorKind: classifyError(stderrAll, exitCode),
-              message: stderrAll.trim() || `codex exited with code ${exitCode}`,
-            });
-          } else {
-            push({ kind: 'turn_end', exitCode });
-          }
-          ended = true;
-          signal.removeEventListener('abort', onAbort);
-          notify?.();
+        proc.subscribeOutput({
+          onStdout(chunk) {
+            buf += chunk.toString('utf8');
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop() ?? '';
+            for (const line of lines) {
+              for (const ev of parseCodexJsonlLine(line)) push(ev);
+            }
+          },
+          onStderr(chunk) {
+            stderrAll += chunk.toString('utf8');
+          },
+          onClose(code) {
+            if (buf.trim()) {
+              for (const ev of parseCodexJsonlLine(buf)) push(ev);
+            }
+            const exitCode = code ?? 1;
+            if (exitCode !== 0 && !queue.some((e) => e.kind === 'error')) {
+              push({
+                kind: 'error',
+                errorKind: classifyError(stderrAll, exitCode),
+                message: stderrAll.trim() || `codex exited with code ${exitCode}`,
+              });
+            } else {
+              push({ kind: 'turn_end', exitCode });
+            }
+            ended = true;
+            signal.removeEventListener('abort', onAbort);
+            notify?.();
+          },
         });
 
         while (!ended || queue.length > 0) {

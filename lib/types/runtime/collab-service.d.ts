@@ -36,6 +36,7 @@ export declare class CollabService {
     private wakeupTimers;
     private approvingRuns;
     private disposed;
+    private secrets;
     private reviewRunner?;
     private quotaWaitScale?;
     private worktreesRoot?;
@@ -53,6 +54,7 @@ export declare class CollabService {
     registerDriver(driver: WorkerDriver): void;
     getDriver(id: string): WorkerDriver | undefined;
     setCatalog(catalog: ModelCatalogEntry[]): void;
+    setSecrets(secrets: string[]): void;
     getCatalog(): ModelCatalogEntry[];
     setLeaderboards(entries: LeaderboardEntry[], aliases?: Record<string, string>): void;
     setBattleRecords(records: LocalBattleRecord[]): void;
