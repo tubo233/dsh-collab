@@ -1,20 +1,20 @@
 # Development State
 
-Updated: 2026-11-30 10:37　By: Execution Model
-Current Milestone: M1 Foundation　Branch: m1-foundation
-Last Green Commit: (pending M1 check)
-Spec Blob Hash: (pending initial commit)
+Updated: 2026-11-30 10:52　By: Execution Model
+Current Milestone: M2 Worktree CAS & Primary Drivers　Branch: m2-worktree-drivers
+Last Green Commit: (M1 committed on m1-foundation; `npm run check` 6/6 pass)
+Spec Blob Hash: 765a22b27f0447a3af48b95d3f0acaef1a9efba1
 
 ## In Progress
-- Setting up M1 package manifest, TypeScript/ESLint/build pipeline, pure domain core, event store, repo lock, server hooks, and minimal UI.
+- Implementing M2: `src/runtime/worktree.ts`, `src/runtime/verify.ts`, `src/drivers/process-tree.ts`, `src/drivers/dsh-subagent.ts` (Paths A & B + `cwd` fallback guard), `src/drivers/codex.ts`, and M2 verification tests.
 
 ## Next
-1. Install devDependencies (`typescript`, `esbuild`, `eslint`, `@typescript-eslint/*`, `fast-check`, `@types/node`, `@types/react`, `react`, `react-dom`) via proxy `127.0.0.1:1080`.
-2. Implement `src/core/*`, `src/runtime/repo-lock.ts`, `src/runtime/event-store.ts`, `src/drivers/fake.ts`.
-3. Implement `src/server/*` and minimal `src/client/*`, build `lib/index.js` + `lib/client.js`, and pass `tests/core-invariants.test.ts`.
+1. Implement `worktree.ts` (dirty-repo 3-way handling, non-Git shared-serial fallback, `.collab-node/**` hard exclusion, detached candidate merge + `git update-ref` CAS publish).
+2. Implement `verify.ts` (shell-free `{cmd, args[]}`, stripped env, symlink/junction realpath escape check, `protectedPaths` drift, in-step cross-family `review`).
+3. Implement `process-tree.ts`, `dsh-subagent.ts` (`cwd` guard), and `codex.ts`, and pass `tests/dsh-cwd-guard.test.ts` + `tests/git-worktree-cas.test.ts`.
 
 ## Active ADRs
 - None yet.
 
 ## Unverified
-- All real CLI drivers and DSH host runtime smoke tests (to be verified in M2–M6).
+- Real DSH subagent activation, real Codex/Claude/Grok/AGY CLI headless runs, and DSH Desktop live UI mount (M2–M6).

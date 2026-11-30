@@ -1,0 +1,10 @@
+# Bundle patch for @tubo233/dsh-collab
+- insert:
+    - id: dsh-collab
+      name: '@tubo233/dsh-collab'
+      config:
+        stateDir: .collab
+        slashCommand: true
+        maxConcurrentSteps: 3
+        defaultQuotaMode: wait-up-to
+        defaultQuotaMinutes: 30

@@ -1,0 +1,191 @@
+.dsh-collab-root {
+  --bg: var(--dsw-alias-bg-base, oklch(0.982 0.002 255));
+  --surface: var(--dsw-alias-bg-layer-1, oklch(1 0 0));
+  --sunken: var(--dsw-alias-bg-layer-2, oklch(0.965 0.003 255));
+  --hover: oklch(0.948 0.004 255);
+  --border: var(--dsw-alias-border-subtle, oklch(0.912 0.004 255));
+  --border-strong: oklch(0.84 0.006 255);
+  --text: var(--dsw-alias-label-primary, oklch(0.23 0.012 260));
+  --text-2: var(--dsw-alias-label-secondary, oklch(0.44 0.013 260));
+  --text-3: var(--dsw-alias-label-tertiary, oklch(0.52 0.012 260));
+  --ink: oklch(0.23 0.012 260);
+  --on-ink: oklch(0.985 0 0);
+  --accent: var(--dsw-alias-accent-primary, oklch(0.54 0.16 256));
+  --accent-soft: oklch(0.955 0.025 256);
+  --quota: oklch(0.5 0.05 235);
+  --quota-bg: oklch(0.955 0.012 235);
+  --human: oklch(0.5 0.11 62);
+  --human-bg: oklch(0.968 0.038 82);
+  --ok: oklch(0.5 0.12 152);
+  --ok-bg: oklch(0.962 0.03 152);
+  --fail: oklch(0.53 0.19 27);
+  --fail-bg: oklch(0.962 0.022 27);
+  --idle: oklch(0.56 0.01 260);
+
+  --ty-plan: oklch(0.52 0.16 340);
+  --ty-plan-bg: oklch(0.958 0.025 340);
+  --ty-plan-fg: oklch(0.47 0.15 340);
+
+  --ty-impl: oklch(0.52 0.16 258);
+  --ty-impl-bg: oklch(0.958 0.025 258);
+  --ty-impl-fg: oklch(0.47 0.15 258);
+
+  --ty-test: oklch(0.5 0.12 150);
+  --ty-test-bg: oklch(0.958 0.03 150);
+  --ty-test-fg: oklch(0.44 0.11 150);
+
+  --ty-review: oklch(0.5 0.17 292);
+  --ty-review-bg: oklch(0.958 0.028 292);
+  --ty-review-fg: oklch(0.46 0.16 292);
+
+  --ty-docs: oklch(0.5 0.09 205);
+  --ty-docs-bg: oklch(0.958 0.025 205);
+  --ty-docs-fg: oklch(0.44 0.08 205);
+
+  --ty-check: oklch(0.48 0.012 260);
+  --ty-check-bg: oklch(0.955 0.004 260);
+  --ty-check-fg: oklch(0.42 0.012 260);
+
+  --ty-human: oklch(0.5 0.11 62);
+  --ty-human-bg: oklch(0.968 0.038 82);
+  --ty-human-fg: oklch(0.45 0.1 62);
+
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  .dsh-collab-root {
+    --bg: var(--dsw-alias-bg-base, oklch(0.165 0.006 260));
+    --surface: var(--dsw-alias-bg-layer-1, oklch(0.2 0.007 260));
+    --sunken: var(--dsw-alias-bg-layer-2, oklch(0.18 0.006 260));
+    --hover: oklch(0.24 0.008 260);
+    --border: var(--dsw-alias-border-subtle, oklch(0.28 0.008 260));
+    --border-strong: oklch(0.37 0.01 260);
+    --text: var(--dsw-alias-label-primary, oklch(0.94 0.004 260));
+    --text-2: var(--dsw-alias-label-secondary, oklch(0.77 0.01 260));
+    --text-3: var(--dsw-alias-label-tertiary, oklch(0.68 0.01 260));
+    --ink: oklch(0.94 0.004 260);
+    --on-ink: oklch(0.18 0.006 260);
+    --accent-soft: oklch(0.27 0.05 256);
+    --ty-plan-bg: oklch(0.27 0.05 340);
+    --ty-plan-fg: oklch(0.83 0.09 340);
+    --ty-impl-bg: oklch(0.27 0.05 258);
+    --ty-impl-fg: oklch(0.83 0.09 258);
+    --ty-test-bg: oklch(0.27 0.045 150);
+    --ty-test-fg: oklch(0.83 0.09 150);
+    --ty-review-bg: oklch(0.27 0.05 292);
+    --ty-review-fg: oklch(0.83 0.09 292);
+    --ty-docs-bg: oklch(0.27 0.04 205);
+    --ty-docs-fg: oklch(0.83 0.07 205);
+    --ty-check-bg: oklch(0.26 0.006 260);
+    --ty-check-fg: oklch(0.82 0.01 260);
+    --ty-human-bg: oklch(0.27 0.045 75);
+    --ty-human-fg: oklch(0.85 0.1 78);
+  }
+}
+
+.ty-plan { --tc: var(--ty-plan); --tc-bg: var(--ty-plan-bg); --tc-fg: var(--ty-plan-fg); }
+.ty-impl { --tc: var(--ty-impl); --tc-bg: var(--ty-impl-bg); --tc-fg: var(--ty-impl-fg); }
+.ty-test { --tc: var(--ty-test); --tc-bg: var(--ty-test-bg); --tc-fg: var(--ty-test-fg); }
+.ty-review { --tc: var(--ty-review); --tc-bg: var(--ty-review-bg); --tc-fg: var(--ty-review-fg); }
+.ty-docs { --tc: var(--ty-docs); --tc-bg: var(--ty-docs-bg); --tc-fg: var(--ty-docs-fg); }
+.ty-check { --tc: var(--ty-check); --tc-bg: var(--ty-check-bg); --tc-fg: var(--ty-check-fg); }
+.ty-human { --tc: var(--ty-human); --tc-bg: var(--ty-human-bg); --tc-fg: var(--ty-human-fg); }
+
+.dsh-collab-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-collab-btn-primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dsh-collab-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-collab-btn-ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dsh-collab-node {
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1.5px dashed var(--border-strong);
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-collab-node.run {
+  border: 2px solid var(--tc);
+}
+
+.dsh-collab-node.blink {
+  animation: dshCollabBlink 1.4s ease-in-out infinite;
+}
+
+.dsh-collab-node.done {
+  border: 1.5px solid var(--tc);
+  background: var(--tc-bg);
+}
+
+.dsh-collab-node.fail {
+  border: 2px solid var(--fail);
+}
+
+.dsh-collab-node.human {
+  border: 2px solid var(--human);
+}
+
+@keyframes dshCollabBlink {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 5px color-mix(in oklch, var(--tc) 28%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-collab-node.blink {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--tc) 28%, transparent);
+  }
+}
+
+.dsh-collab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+}

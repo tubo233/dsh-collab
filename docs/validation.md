@@ -6,12 +6,12 @@
 > - **Unverified**: Not yet executed against real external service/CLI on this machine.
 
 ## Milestone Verification Summary
-- Pending M1 initialization.
+- **M1 (`m1-foundation`)**: `npm run check` passed (ESLint 0 errors, `check:terms` 0 violations, TS typecheck server+client, `build.mjs` -> `lib/index.js` + `lib/client.js`, `tests/core-invariants.test.ts` 6/6 pass).
 
 ## Worker Driver Capability Matrix
 | Driver | Binary / Adapter | Discovery | Headless Execution | Live Stream | Quota/Failure Fixture | Status |
 |---|---|---|---|---|---|---|
-| `fake` | Built-in FakeWorkerDriver | N/A | N/A | N/A | Simulated | Pending M1 |
+| `fake` | Built-in FakeWorkerDriver | N/A | Tested (M1) | Tested (M1) | Simulated | Tested (Mock/Fixture) |
 | `dsh` | DSH `ctx.subagents` (Paths A & B) | Pending | Pending | Pending | Pending | Unverified |
 | `codex` | `codex exec --json` | Pending | Pending | Pending | Pending | Unverified |
 | `claude` | `claude -p --output-format stream-json` | Pending | Pending | Pending | Pending | Unverified |
