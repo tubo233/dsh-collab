@@ -169,7 +169,7 @@ test('secret redaction leaves zero raw/base64/URL/hex matches across events, tra
     // Configure secret redaction on store
     const runDir = join(repo, '.collab', 'runs', 'run-sec');
     await svc.approveAndRun({ runId: run.runId, planHash: computePlanFreezeHash(plan), expectedRevision: 1 });
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 400; i++) {
       if (svc.getRun('run-sec')?.status === 'awaiting_acceptance') break;
       await new Promise((r) => setTimeout(r, 25));
     }

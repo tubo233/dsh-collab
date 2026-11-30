@@ -15,6 +15,26 @@ Turn the current DSH session into the **Host Coordinator** orchestrating both **
 - **Portable & Secure**: `.acflow.json` templates (HTTPS + DNS pre-lookup private IP SSRF block + 1MB limit), pure-Node `.acbundle` zip replay with 4-encoding secret redaction, origin-bound worker credentials, read-only `~/.cc-switch` metadata scan, content-addressed skill projection, and multi-channel webhook/chat notifications.
 - **Zero Runtime Dependencies**: Prebuilt `lib/index.js` + `lib/client.js`, zero install scripts (`pnpm --ignore-scripts` compatible).
 
+## Installation
+
+Install directly into your DSH Web / Desktop profile:
+
+```bash
+dsh plugin --profile web add @tubo233/dsh-collab
+```
+
+Or install directly from GitHub:
+
+```bash
+dsh plugin --profile web add git+https://github.com/tubo233/dsh-collab.git
+```
+
+In DSH Desktop (**Plugins -> Discover -> Manage index sources**), you can also subscribe to this repository's Format-1 market index:
+
+```text
+https://raw.githubusercontent.com/tubo233/dsh-collab/main/market-index.json
+```
+
 ## Development & Verification
 
 ```bash
@@ -28,6 +48,10 @@ npm run doctor        # inspect Node, Git, DSH, and discovered CLI readiness
 1. Publish to GitHub under `https://github.com/tubo233/dsh-collab` and tag the repository with topic **`dsh-plugin`** so community indexers (`dshfind.com` / `dsh-plugin.org`) discover it automatically.
 2. Subscribe directly in DSH custom market sources using the Format-1 index:
    `https://raw.githubusercontent.com/tubo233/dsh-collab/main/market-index.json`
+
+## Community Directory Authorization
+
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
 ## License
 
